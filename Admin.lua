@@ -2654,7 +2654,10 @@ local flyPanel          = nil
 local flyPanelRGBConns  = {}
 local flyPanelPaint     = nil
 local flyPanelMinimized = false
-local lastFlyJumpTap    = 0
+local flyJumpTaps       = 0
+local flyJumpWindow     = 0
+local flyJumpLastEdge   = 0
+local flyJumpLockUntil  = 0
 local cmdsPanelRGBConns = {}
 
 local antisitEnabled = false
@@ -4027,13 +4030,14 @@ local function showFlyPanel()
         flyPanel = nil
         flyPanelPaint = nil
         flyPanelMinimized = false
+        flyJumpTaps, flyJumpWindow, flyJumpLastEdge = 0, 0, 0
         for _, c in pairs(flyPanelRGBConns) do c:Disconnect() end
         flyPanelRGBConns = {}
         return
     end
 
     local FULL_W, FULL_H, MIN_H = 280, 196, 40
-    local P = UI.panel(screenGui, "FlyPanel", FULL_W, FULL_H, "Voo", 200, "2x jump = liga/desliga")
+    local P = UI.panel(screenGui, "FlyPanel", FULL_W, FULL_H, "Voo", 200, "Painel de controle do fly")
     local panel = P.root
     panel.AnchorPoint = Vector2.new(0.5, 1)
     panel.Position = UDim2.new(0.5, 0, 1, -24)
@@ -4065,6 +4069,7 @@ local function showFlyPanel()
         flyPanelRGBConns = {}
         flyPanelPaint = nil
         flyPanelMinimized = false
+        flyJumpTaps, flyJumpWindow, flyJumpLastEdge = 0, 0, 0
         panel:Destroy()
         flyPanel = nil
     end)
@@ -4117,22 +4122,35 @@ local function showFlyPanel()
         { TextSize = 11, TextColor3 = UI.muted })
 end
 
--- Toggle fly com 2 pulos rapidos no botao de jump do Roblox (so com o painel aberto)
+-- Toggle fly com 2 pulos rapidos no botao de jump (SO se o painel do fly estiver aberto)
+-- Debounce: ignora spam do JumpRequest (hold / PlatformStand) + cooldown apos toggle
 UserInputService.JumpRequest:Connect(function()
     if not flyPanel or not flyPanel.Parent then return end
     local now = tick()
-    if now - lastFlyJumpTap <= 0.35 then
-        lastFlyJumpTap = 0
-        if flying then
-            stopFlying()
-        else
-            startFlying()
-        end
-        if flyPanelPaint then
-            pcall(flyPanelPaint)
-        end
+    if now < flyJumpLockUntil then return end
+    -- um mesmo hold / rajada de JumpRequest nao conta como varios toques
+    if (now - flyJumpLastEdge) < 0.15 then return end
+    flyJumpLastEdge = now
+
+    if flyJumpTaps <= 0 or (now - flyJumpWindow) > 0.45 then
+        flyJumpTaps = 1
+        flyJumpWindow = now
+        return
+    end
+
+    -- 2o toque valido dentro da janela
+    flyJumpTaps = 0
+    flyJumpWindow = 0
+    flyJumpLockUntil = now + 0.75 -- trava pra nao re-ligar na hora
+
+    if flying then
+        stopFlying()
+        if flyPanelPaint then pcall(flyPanelPaint) end
+        notify("[FLY OFF]")
     else
-        lastFlyJumpTap = now
+        startFlying()
+        if flyPanelPaint then pcall(flyPanelPaint) end
+        notify("[FLY ON]")
     end
 end)
 
@@ -9994,6 +10012,7 @@ function handleCommand(msg)
             flyPanel = nil
             flyPanelPaint = nil
             flyPanelMinimized = false
+            flyJumpTaps, flyJumpWindow, flyJumpLastEdge = 0, 0, 0
             for _, c in pairs(flyPanelRGBConns) do c:Disconnect() end
             flyPanelRGBConns = {}
         end
