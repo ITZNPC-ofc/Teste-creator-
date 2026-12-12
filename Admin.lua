@@ -523,8 +523,8 @@ do
 			end)
 			return host
 		end
-		makeRain(ov, 3, clamp(math.floor(W / 55), 10, 28), 12, 55, 110, 0.78, 0.9)
-		makeRain(ov, 3, clamp(math.floor(W / 90), 6, 16), 9, 30, 60, 0.88, 0.94)
+		makeRain(ov, 3, clamp(math.floor(W / 70), 8, 18), 11, 40, 80, 0.90, 0.96)
+		makeRain(ov, 3, clamp(math.floor(W / 110), 5, 12), 8, 25, 50, 0.94, 0.97)
 
 		-- scan band
 		local scanBand = keep(Instance.new("Frame"))
@@ -616,9 +616,23 @@ do
 		stage.AnchorPoint = Vector2.new(0.5, 0.5)
 		stage.Position = UDim2.new(0.5, 0, 0.5, 0)
 		stage.Size = UDim2.fromOffset(DW, DH)
-		stage.BackgroundTransparency = 1
+		stage.BackgroundColor3 = BLACK
+		stage.BackgroundTransparency = 0.35
+		stage.BorderSizePixel = 0
 		stage.ZIndex = 10
+		stage.ClipsDescendants = false
 		stage.Parent = ov
+		do
+			local sg = Instance.new("UIGradient")
+			sg.Rotation = 90
+			sg.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.55),
+				NumberSequenceKeypoint.new(0.35, 0.15),
+				NumberSequenceKeypoint.new(0.65, 0.15),
+				NumberSequenceKeypoint.new(1, 0.55),
+			})
+			sg.Parent = stage
+		end
 		local stageScale = Instance.new("UIScale")
 		stageScale.Scale = cs
 		stageScale.Parent = stage
@@ -1422,6 +1436,12 @@ do
 		local function shiftHud()
 			tw(stamp, 0.28, { TextTransparency = 1, Position = UDim2.fromOffset(LCX, 100) })
 			tw(stampStroke, 0.28, { Transparency = 1 })
+			task.delay(0.3, function()
+				if stamp and stamp.Parent then
+					stamp.Visible = false
+					stampStroke.Transparency = 1
+				end
+			end)
 			tw(hud, 0.7, { Position = UDim2.fromOffset(150, 20) }, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut)
 			tw(hudScale, 0.7, { Scale = 0.72 }, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut)
 		end
@@ -4122,36 +4142,68 @@ local function showFlyPanel()
         { TextSize = 11, TextColor3 = UI.muted })
 end
 
--- Toggle fly com 2 pulos rapidos no botao de jump (SO se o painel do fly estiver aberto)
--- Debounce: ignora spam do JumpRequest (hold / PlatformStand) + cooldown apos toggle
-UserInputService.JumpRequest:Connect(function()
+-- Toggle fly: 2 toques REAIS no jump (nao usa JumpRequest — ele spamma e bugava)
+-- PC: Space / ButtonA via InputBegan
+-- Mobile: botao Jump do TouchGui
+local function onFlyJumpTap()
     if not flyPanel or not flyPanel.Parent then return end
     local now = tick()
     if now < flyJumpLockUntil then return end
-    -- um mesmo hold / rajada de JumpRequest nao conta como varios toques
-    if (now - flyJumpLastEdge) < 0.15 then return end
+    if (now - flyJumpLastEdge) < 0.18 then return end
     flyJumpLastEdge = now
 
-    if flyJumpTaps <= 0 or (now - flyJumpWindow) > 0.45 then
+    if flyJumpTaps <= 0 or (now - flyJumpWindow) > 0.5 then
         flyJumpTaps = 1
         flyJumpWindow = now
         return
     end
 
-    -- 2o toque valido dentro da janela
+    -- segundo toque
     flyJumpTaps = 0
     flyJumpWindow = 0
-    flyJumpLockUntil = now + 0.75 -- trava pra nao re-ligar na hora
+    flyJumpLockUntil = now + 1.0
 
     if flying then
         stopFlying()
-        if flyPanelPaint then pcall(flyPanelPaint) end
-        notify("[FLY OFF]")
     else
         startFlying()
-        if flyPanelPaint then pcall(flyPanelPaint) end
-        notify("[FLY ON]")
     end
+    if flyPanelPaint then pcall(flyPanelPaint) end
+end
+
+UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonA then
+        onFlyJumpTap()
+    end
+end)
+
+-- mobile jump button (TouchGui)
+task.spawn(function()
+    local pg = player:WaitForChild("PlayerGui", 30)
+    if not pg then return end
+    local hooked = {}
+    local function tryHookJump(btn)
+        if not btn or hooked[btn] then return end
+        hooked[btn] = true
+        btn.MouseButton1Click:Connect(function()
+            onFlyJumpTap()
+        end)
+    end
+    local function scan()
+        local touch = pg:FindFirstChild("TouchGui")
+        if not touch then return end
+        local frame = touch:FindFirstChild("TouchControlFrame")
+        if not frame then return end
+        local btn = frame:FindFirstChild("JumpButton")
+        if btn then tryHookJump(btn) end
+    end
+    scan()
+    pg.DescendantAdded:Connect(function(obj)
+        if obj.Name == "JumpButton" then
+            task.defer(function() tryHookJump(obj) end)
+        end
+    end)
 end)
 
 -- =====================
